@@ -3,18 +3,20 @@ const router = express.Router();
 const {
   createSubmission,
   getSubmissionById,
-  getPendingSubmissionIdsBefore,
+  getPendingSubmissionsBefore,
+  markSubmissionJudging,
   updatePendingSubmission,
   getSubmissionByuserId,
 } = require('../../DB/method/submissions');
+const { getProblemById } = require('../../DB/method/problems');
+const { sse, submissionChannel } = require('../realtime/sse');
+const { publishSubmissionState, isActiveResult } = require('../realtime/submissionEvents');
 const JUDGE_SERVER_URL = process.env.JUDGE_SERVER_URL;
 const JUDGE_CALLBACK_TOKEN = process.env.JUDGE_CALLBACK_TOKEN;
 const JUDGE_REQUEST_TIMEOUT_MS = 5000;
 const PENDING_TIMEOUT_MS = 5 * 60 * 1000;
 const PENDING_SWEEP_INTERVAL_MS = 30 * 1000;
-const allowedResults = ['AC', 'WA', 'CE', 'RE', 'TLE', 'MLE', 'OLE', 'JE'];
-const resultStreams = new Map();
-const heartbeatTimers = new WeakMap();
+const allowedResults = ['JUDGING', 'AC', 'WA', 'CE', 'RE', 'TLE', 'MLE', 'OLE', 'JE'];
 
 if (!JUDGE_SERVER_URL) {
   throw new Error('Missing environment variable: JUDGE_SERVER_URL');
@@ -24,37 +26,10 @@ if (!JUDGE_CALLBACK_TOKEN) {
   throw new Error('Missing environment variable: JUDGE_CALLBACK_TOKEN');
 }
 
-function sendResult(stream, submissionId, result) {
-  stream.write(`data: ${JSON.stringify({ submissionId, result })}\n\n`);
-}
-
-function clearHeartbeat(stream) {
-  const timer = heartbeatTimers.get(stream);
-  if (!timer) return;
-
-  clearInterval(timer);
-  heartbeatTimers.delete(stream);
-}
-
-function closeResultStreams(submissionId, result) {
-  const streams = resultStreams.get(submissionId);
-  if (!streams) return;
-
-  for (const stream of streams) {
-    clearHeartbeat(stream);
-    if (stream.destroyed || stream.writableEnded) continue;
-
-    sendResult(stream, submissionId, result);
-    stream.end();
-  }
-
-  resultStreams.delete(submissionId);
-}
-
-async function markSubmissionAsJudgeError(submissionId) {
+async function markSubmissionAsJudgeError(submission) {
   try {
-    const affectedRows = await updatePendingSubmission(submissionId, 'JE');
-    if (affectedRows > 0) closeResultStreams(submissionId, 'JE');
+    const affectedRows = await updatePendingSubmission(submission.submissionId, 'JE');
+    if (affectedRows > 0) publishSubmissionState({ ...submission, result: 'JE' });
   } catch (err) {
     console.error('Failed to mark submission as JE:', err);
   }
@@ -63,11 +38,9 @@ async function markSubmissionAsJudgeError(submissionId) {
 async function expireStaleSubmissions() {
   try {
     const cutoff = new Date(Date.now() - PENDING_TIMEOUT_MS);
-    const submissionIds = await getPendingSubmissionIdsBefore(cutoff);
-
-    for (const submissionId of submissionIds) {
-      const affectedRows = await updatePendingSubmission(submissionId, 'JE');
-      if (affectedRows > 0) closeResultStreams(submissionId, 'JE');
+    const submissions = await getPendingSubmissionsBefore(cutoff);
+    for (const row of submissions) {
+      await markSubmissionAsJudgeError({ submissionId: row.submitid, problemId: row.problemid, groupId: row.groupId });
     }
   } catch (err) {
     console.error('Failed to expire stale submissions:', err);
@@ -104,14 +77,18 @@ router.post('/submissions', async (req, res) => {
 
   const userId = req.body.userId;
   let submissionId;
+  let submission;
 
   try {
+    const problem = await getProblemById(problemId);
+    if (!problem) return res.status(404).json({ error: 'Problem not found.' });
     submissionId = await createSubmission(
       problemId,
       userId,
       language,
       source
     );
+    submission = { submissionId, problemId: Number(problemId), groupId: problem.groupid };
   } catch (err) {
     console.error('Failed to save submission:', err);
 
@@ -119,6 +96,8 @@ router.post('/submissions', async (req, res) => {
       error: 'Failed to save submission.'
     });
   }
+
+  publishSubmissionState({ ...submission, result: 'PENDING' });
 
   try {
     // Backend -> Go Judge
@@ -141,7 +120,7 @@ router.post('/submissions', async (req, res) => {
     );
 
     if (!judgeResponse.ok) {
-      await markSubmissionAsJudgeError(submissionId);
+      await markSubmissionAsJudgeError(submission);
 
       return res.status(502).json({
         error: 'Judge server request failed.',
@@ -157,7 +136,7 @@ router.post('/submissions', async (req, res) => {
 
   } catch (err) {
     console.error('Judge server connection failed:', err);
-    await markSubmissionAsJudgeError(submissionId);
+    await markSubmissionAsJudgeError(submission);
 
     return res.status(502).json({
       error: 'Failed to connect to judge server.',
@@ -240,47 +219,21 @@ router.get('/submissions/:id/events', async (req, res) => {
     return res.status(404).json({ error: 'Submission not found.' });
   }
 
-  res.set({
-    'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache, no-transform',
-    'Connection': 'keep-alive',
-    'X-Accel-Buffering': 'no'
-  });
-  res.flushHeaders();
+  if (res.destroyed) return;
+  const stream = sse.open(req, res, submissionChannel(submissionId));
+  stream.send({ submissionId, result: submission.status });
+  if (!isActiveResult(submission.status)) return stream.close();
 
-  if (submission.status !== 'PENDING') {
-    sendResult(res, submissionId, submission.status);
-    return res.end();
-  }
-
-  const streams = resultStreams.get(submissionId) ?? new Set();
-  streams.add(res);
-  resultStreams.set(submissionId, streams);
-
-  const heartbeat = setInterval(() => {
-    if (!res.destroyed && !res.writableEnded) res.write(': keep-alive\n\n');
-  }, 15000);
-  heartbeat.unref();
-  heartbeatTimers.set(res, heartbeat);
-
-  res.on('close', () => {
-    clearHeartbeat(res);
-    streams.delete(res);
-    if (streams.size === 0) resultStreams.delete(submissionId);
-  });
-
-  // Recheck after registration so a result arriving during setup is not lost.
+  // Register before re-reading, so results arriving during setup are not lost.
   try {
-    const latestSubmission = await getSubmissionById(submissionId);
-    if (
-      latestSubmission &&
-      latestSubmission.status !== 'PENDING' &&
-      !res.writableEnded
-    ) {
-      closeResultStreams(submissionId, latestSubmission.status);
+    const latest = await getSubmissionById(submissionId);
+    if (latest && latest.status !== submission.status) {
+      stream.send({ submissionId, result: latest.status });
+      if (!isActiveResult(latest.status)) stream.close();
     }
   } catch (err) {
     console.error('Failed to refresh submission:', err);
+    stream.close();
   }
 });
 
@@ -301,29 +254,21 @@ router.post('/result', async (req, res) => {
     return res.status(400).json({ error: 'Invalid judge result.' });
   }
 
-  console.log('Judge result received:', req.body);
-
   try {
-    const affectedRows = await updatePendingSubmission(submissionId, result);
-
+    const submission = await getSubmissionById(submissionId);
+    if (!submission) return res.status(404).json({ error: 'Submission not found.' });
+    const affectedRows = result === 'JUDGING'
+      ? await markSubmissionJudging(submissionId)
+      : await updatePendingSubmission(submissionId, result);
     if (affectedRows === 0) {
-      const submission = await getSubmissionById(submissionId);
-      if (!submission) {
-        return res.status(404).json({ error: 'Submission not found.' });
-      }
-
-      return res.status(200).json({
-        message: 'Result ignored because submission is already final.',
-        submissionId,
-        result: submission.status,
-      });
+      const current = await getSubmissionById(submissionId);
+      return res.status(200).json({ message: 'Status is already current or final.', submissionId, result: current?.status ?? submission.status });
     }
+    publishSubmissionState({ submissionId, problemId: submission.problemid, groupId: submission.groupId, result });
   } catch (err) {
     console.error('Failed to save judge result:', err);
     return res.status(500).json({ error: 'Failed to save judge result.' });
   }
-
-  closeResultStreams(submissionId, result);
 
   return res.status(200).json({
     message: 'Result received'
