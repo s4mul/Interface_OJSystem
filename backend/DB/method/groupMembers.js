@@ -1,7 +1,7 @@
 const pool = require('../connection');
 
-async function createGroupMember(groupid, userid, isadmin = false) {
-    const [result] = await pool.execute(
+async function createGroupMember(groupid, userid, isadmin = false, connection = pool) {
+    const [result] = await connection.execute(
         'INSERT INTO group_members (groupid, userid, isadmin) VALUES (?, ?, ?)',
         [groupid, userid, isadmin]
     );

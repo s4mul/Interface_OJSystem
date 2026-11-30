@@ -9,6 +9,7 @@ import ProblemSetAssignment from '../components/ProblemSetAssignment.jsx'
 import { ProgressToggle, ProgressDetails, ProgressRefresh, initialExpandedProblem } from '../progress/ProgressDisclosure.jsx'
 import { getGroupProblemProgress } from '../api/progress.js'
 import { useAdminResource } from '../api/useAdminResource.js'
+import { useProgressLive } from '../progress/useProgressLive.js'
 import { navigateAdmin } from '../navigation.js'
 import { analysisMemberSubmissionsPath } from '../analysis/routes.js'
 import AuthorSelection from '../problem-editor/AuthorSelection.jsx'
@@ -24,7 +25,8 @@ export default function AdminProblems({ groupId }) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState(null)
   const key = `${groupId}:${user?.userId}:${attempt}`
-  const progress = useAdminResource(getGroupProblemProgress, groupId, user?.userId)
+  const live = useProgressLive(groupId, user?.userId)
+  const progress = useAdminResource(getGroupProblemProgress, groupId, user?.userId, '', live.version)
   const progressById = new Map(progress.data?.problems.map((item) => [item.problemId, item.solvedCount]) ?? [])
   function progressData(problemId) { return progress.data && progressById.has(problemId) ? { totalCount: progress.data.totalCount, solvedCount: progressById.get(problemId) } : null }
   function refreshProgress() { progress.reload(); setProgressVersion((value) => value + 1); setAttempt((value) => value + 1) }
@@ -58,7 +60,7 @@ export default function AdminProblems({ groupId }) {
     <AdminPageHeader title="문제 관리" description="새 문제를 등록하거나, 문제집 문제 목록 수정하기에서 기존 문제의 포함 여부를 바꾸세요."><AdminLink to={`/admin/groups/${groupId}/problems/new`} className="btn">문제 등록</AdminLink>{user && <Button variant="secondary" onClick={() => { setNotice(''); setEditingMembership(true) }}>문제집 문제 목록 수정하기</Button>}</AdminPageHeader>
     <div className="panel problem-editor-list-author"><AuthorSelection user={user} onUserChange={(matched) => { setUser(matched); setNotice('') }} /></div>
     {notice && <p role="status">{notice}</p>}
-    {user && <ProgressRefresh loading={progress.loading} error={progress.error} onRefresh={refreshProgress} />}
+    {user && <ProgressRefresh loading={progress.loading || progress.refreshing} error={progress.error} onRefresh={refreshProgress} liveStatus={live.status} />}
     <section className="panel" aria-label="관리자 문제 목록">
       <div className="panel-head"><h2 className="panel-head-title">문제 목록</h2><div className="actions">{current?.problems && <span className="panel-head-info">{visible.length}개 문제</span>}<Button variant="secondary" disabled={!user || !current} onClick={() => setAttempt((value) => value + 1)}>목록 새로고침</Button></div></div>
       {user ? <>

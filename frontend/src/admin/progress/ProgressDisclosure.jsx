@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { AsyncState, Button, Icon, StatusBadge } from '../../design/ui.jsx'
 import { getProblemProgress } from '../api/progress.js'
 import { useAdminResource } from '../api/useAdminResource.js'
+import { useProgressLive } from './useProgressLive.js'
 import './progress.css'
 
 export function initialExpandedProblem() {
@@ -9,8 +10,8 @@ export function initialExpandedProblem() {
   return match && Number.isSafeInteger(Number(match[1])) ? Number(match[1]) : null
 }
 
-export function ProgressRefresh({ loading, error, onRefresh }) {
-  return <div className="admin-progress-refresh"><div><p>그룹 풀이 현황 · 새로고침으로 갱신합니다.</p>{error && <p className="admin-progress-error" role="alert">{error}</p>}</div><Button variant="secondary" disabled={loading} onClick={onRefresh}>{loading ? '불러오는 중…' : '풀이 현황 새로고침'}</Button></div>
+export function ProgressRefresh({ loading, error, onRefresh, liveStatus }) {
+  return <div className="admin-progress-refresh"><div><p className={`admin-progress-live ${liveStatus === 'live' ? 'is-live' : ''}`} role="status">{liveStatus === 'live' ? '실시간 연결 중 · 풀이 현황이 자동으로 갱신됩니다.' : liveStatus === 'reconnecting' ? '실시간 연결을 복구하고 있습니다.' : '실시간 연결 중…'}</p>{error && <p className="admin-progress-error" role="alert">{error}</p>}</div><Button variant="secondary" disabled={loading} onClick={onRefresh}>{loading ? '불러오는 중…' : '풀이 현황 새로고침'}</Button></div>
 }
 
 export function ProgressToggle({ problem, data, loading, expanded, onToggle }) {
@@ -31,7 +32,8 @@ const categories = [
 
 export function ProgressDetails({ groupId, userId, problem, refreshVersion = 0, onOpenMember }) {
   const load = useCallback((id, actorId, signal) => getProblemProgress(id, problem.problemId, actorId, signal), [problem.problemId])
-  const { data, loading, error, reload } = useAdminResource(load, groupId, userId, `${problem.problemId}:${refreshVersion}`)
+  const live = useProgressLive(groupId, userId)
+  const { data, loading, error, reload } = useAdminResource(load, groupId, userId, `${problem.problemId}:${refreshVersion}`, live.version)
   return <section className="admin-progress-details" id={`progress-${problem.problemId}`} aria-label={`${problem.title} 회원별 풀이 현황`} aria-busy={loading}>
     <div className="admin-progress-detail-head"><div><span className="admin-progress-kicker">문제 {problem.problemId}</span><h3>{problem.title}<span>회원별 풀이 현황</span></h3></div><p>이름을 누르면 이 문제의 제출 기록을 볼 수 있어요.</p></div>
     <AsyncState loading={loading} error={error} onRetry={reload} />
@@ -41,7 +43,7 @@ export function ProgressDetails({ groupId, userId, problem, refreshVersion = 0, 
         <div className="admin-progress-category-head"><h4 id={`progress-${problem.problemId}-${category.key}`}>{category.label}</h4><span>{people.length}명</span></div>
         <p className="admin-progress-category-hint">{category.description}</p>
         {people.length ? <ul className="admin-progress-members">{people.map((member) => <li key={member.userId}><button type="button" className="admin-progress-member" onClick={() => onOpenMember(problem, member)} aria-label={`${member.username}: ${problem.title} 제출 ${member.submissionCount}건 보기`}>
-          <span className="admin-progress-avatar" aria-hidden="true">{Array.from(member.username)[0] ?? '?'}</span><span className="admin-progress-member-body"><strong>{member.username}</strong><span>제출 {member.submissionCount}건</span></span><span className="admin-progress-member-result">{member.result ? <StatusBadge status={member.result} /> : <span className="admin-progress-unsubmitted">미제출</span>}</span><Icon name="arrow" width="14" height="14" />
+          <span className="admin-progress-avatar" aria-hidden="true">{Array.from(member.username)[0] ?? '?'}</span><span className="admin-progress-member-body"><strong>{member.username}</strong><span>제출 {member.submissionCount}건</span></span><span className="admin-progress-member-result">{(member.latestResult ?? member.result) ? <StatusBadge status={member.latestResult ?? member.result} /> : <span className="admin-progress-unsubmitted">미제출</span>}</span><Icon name="arrow" width="14" height="14" />
         </button></li>)}</ul> : <p className="admin-progress-no-members">해당하는 회원이 없습니다.</p>}
       </section>
     })}</div>}

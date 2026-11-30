@@ -5,6 +5,7 @@ import { AsyncState, Button, StatusBadge } from '../../design/ui'
 import { ProgressToggle, ProgressDetails, ProgressRefresh, initialExpandedProblem } from '../progress/ProgressDisclosure.jsx'
 import { getGroupProblemProgress } from '../api/progress.js'
 import { useAdminResource } from '../api/useAdminResource.js'
+import { useProgressLive } from '../progress/useProgressLive.js'
 import ProblemSetAssignment from './ProblemSetAssignment.jsx'
 
 function ProblemList({ group, userId, selectedSet, onSelect, onBack, onShowSets, onShowAll, onCreate, onEdit, onEditSet, onOpenMemberSubmissions }) {
@@ -17,7 +18,8 @@ function ProblemList({ group, userId, selectedSet, onSelect, onBack, onShowSets,
   const showProgress = Boolean(onOpenMemberSubmissions)
   const { groupId } = group
   const setId = selectedSet?.setId
-  const progress = useAdminResource(getGroupProblemProgress, groupId, showProgress ? userId : null)
+  const live = useProgressLive(groupId, showProgress ? userId : null)
+  const progress = useAdminResource(getGroupProblemProgress, groupId, showProgress ? userId : null, '', live.version)
   const progressById = new Map(progress.data?.problems.map((item) => [item.problemId, item.solvedCount]) ?? [])
   function progressData(problemId) { return progress.data && progressById.has(problemId) ? { totalCount: progress.data.totalCount, solvedCount: progressById.get(problemId) } : null }
   function refreshProgress() { progress.reload(); setProgressVersion((value) => value + 1); retry() }
@@ -75,7 +77,7 @@ function ProblemList({ group, userId, selectedSet, onSelect, onBack, onShowSets,
       </div>
 
       {notice && <p role="status">{notice}</p>}
-      {showProgress && <ProgressRefresh loading={progress.loading} error={progress.error} onRefresh={refreshProgress} />}
+      {showProgress && <ProgressRefresh loading={progress.loading || progress.refreshing} error={progress.error} onRefresh={refreshProgress} liveStatus={live.status} />}
 
       <div className="panel">
         {selectedSet && (

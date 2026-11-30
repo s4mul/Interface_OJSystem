@@ -1,7 +1,7 @@
 const pool = require('../connection');
 
-async function createUser(username) {
-    const [result] = await pool.execute(
+async function createUser(username, connection = pool) {
+    const [result] = await connection.execute(
         'INSERT INTO users (username) VALUES (?)',
         [username]
     );

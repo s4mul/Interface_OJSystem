@@ -51,6 +51,14 @@ func (w *Worker) Run() error {
 	for {
 		job := w.queue.Pop()
 
+		// The start callback is best effort; final reporting keeps its retry policy.
+		if err := w.reporter.ReportProgress(model.ReportRequest{
+			SubmissionID: job.SubmissionID,
+			Result:       "JUDGING",
+		}); err != nil {
+			fmt.Printf("failed to report start of submission %d: %v\n", job.SubmissionID, err)
+		}
+
 		verdict, err := w.process(job)
 
 		if err != nil {

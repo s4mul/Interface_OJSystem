@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { AsyncState, Button, CopyButton, StatusBadge } from '../../design/ui.jsx'
 import { getMemberSubmission } from '../api/progress.js'
 import { useAdminResource } from '../api/useAdminResource.js'
+import { useProgressLive } from './useProgressLive.js'
 import './progress.css'
 
 const filenames = { Python: 'main.py', 'C++': 'main.cpp', C: 'main.c', Java: 'Main.java' }
@@ -9,7 +10,8 @@ const dateFormatter = new Intl.DateTimeFormat('ko-KR', { dateStyle: 'medium', ti
 
 export default function MemberSubmissionCode({ group, problem, memberId, submissionId, userId, onBack }) {
   const load = useCallback((groupId, actorId, signal) => getMemberSubmission(groupId, problem.problemId, memberId, submissionId, actorId, signal), [problem.problemId, memberId, submissionId])
-  const { data, loading, error, reload } = useAdminResource(load, group.groupId, userId, `${problem.problemId}:${memberId}:${submissionId}`)
+  const live = useProgressLive(group.groupId, userId)
+  const { data, loading, error, reload } = useAdminResource(load, group.groupId, userId, `${problem.problemId}:${memberId}:${submissionId}`, live.version)
   const submission = data?.submission
   const lines = submission?.source.split(String.fromCharCode(10)) ?? []
   return <section className="admin-submission-code">

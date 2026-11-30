@@ -67,3 +67,6 @@
 .admin-progress-toggle:disabled { opacity: .6; cursor: wait; }
 .admin-progress-member-body strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 600px) { .admin-progress-refresh { align-items: flex-start; flex-direction: column; } }
+.admin-progress-live::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: #9b6c27; }
+.admin-progress-live.is-live::before { background: #18864b; }
+.admin-progress-member { transition: background-color .2s; }

@@ -19,7 +19,8 @@ async function createSubmission(
 
 async function getSubmissionById(submitid) {
     const [rows] = await pool.execute(
-        'SELECT * FROM submissions WHERE submitid = ?',
+        `SELECT s.*, p.groupid AS groupId FROM submissions AS s
+         JOIN problems AS p ON p.problemid = s.problemid WHERE s.submitid = ?`,
         [submitid]
     );
     return rows[0] ?? null;
@@ -35,13 +36,17 @@ async function updateSubmission(submitid, status) {
 }
 
 async function getPendingSubmissionIdsBefore(cutoff) {
+    return (await getPendingSubmissionsBefore(cutoff)).map((row) => row.submitid);
+}
+
+async function getPendingSubmissionsBefore(cutoff) {
     const [rows] = await pool.execute(
-        `SELECT submitid
-         FROM submissions
-         WHERE status = 'PENDING' AND submitted_at <= ?`,
+        `SELECT s.submitid, s.problemid, p.groupid AS groupId FROM submissions AS s
+         JOIN problems AS p ON p.problemid = s.problemid
+         WHERE s.status IN ('PENDING', 'JUDGING') AND s.submitted_at <= ?`,
         [cutoff]
     );
-    return rows.map((row) => row.submitid);
+    return rows;
 }
 
 // Do not overwrite a result that has already reached a final state.
@@ -49,8 +54,16 @@ async function updatePendingSubmission(submitid, status) {
     const [result] = await pool.execute(
         `UPDATE submissions
          SET status = ?
-         WHERE submitid = ? AND status = 'PENDING'`,
+         WHERE submitid = ? AND status IN ('PENDING', 'JUDGING')`,
         [status, submitid]
+    );
+    return result.affectedRows;
+}
+
+async function markSubmissionJudging(submitid) {
+    const [result] = await pool.execute(
+        "UPDATE submissions SET status = 'JUDGING' WHERE submitid = ? AND status = 'PENDING'",
+        [submitid],
     );
     return result.affectedRows;
 }
@@ -86,6 +99,8 @@ module.exports = {
     getSubmissionByuserId,
     updateSubmission,
     getPendingSubmissionIdsBefore,
+    getPendingSubmissionsBefore,
     updatePendingSubmission,
+    markSubmissionJudging,
     deleteSubmission,
 };

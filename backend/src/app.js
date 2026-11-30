@@ -23,6 +23,8 @@ const lookupMemberSubmission = require('./routes/admin/lookupMemberSubmission');
 const { createProblemAuthoringRouters } = require('./routes/admin/adminProblems');
 const { createMysqlProblemAuthoringRepository } = require('../DB/method/problemAuthoring');
 const pool = require('../DB/connection');
+const { createDemoRouter } = require('./demo/router');
+const { createProgressEventsRouter } = require('./routes/admin/progressEvents');
 
 const app = express();
 
@@ -32,6 +34,8 @@ const problemAuthoring = createProblemAuthoringRouters({ repository: createMysql
 app.use('/api/admin', express.json({ limit: '32mb' }), problemAuthoring.adminRouter, problemAuthoring.jsonErrorHandler);
 app.use('/api', problemAuthoring.assetRouter);
 app.use(express.json()); // JSON Request Body 파싱
+app.use('/api/demo', createDemoRouter());
+app.use('/api/admin', createProgressEventsRouter());
 
 // 라우터 등록
 app.use('/api', submissionRoutes);

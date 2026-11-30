@@ -1,3 +1,5 @@
+import { observeSubmission } from '../realtime/submission.js'
+
 // Submission API and live result updates (SSE).
 
 /**
@@ -37,8 +39,8 @@ export async function submitCode({ problemId, userId, language, source }) {
 }
 
 /** Fetch the current submission result; used only if the SSE connection fails. */
-export async function getSubmission(submissionId) {
-  const response = await fetch(`/api/submissions/${submissionId}`)
+export async function getSubmission(submissionId, signal) {
+  const response = await fetch(`/api/submissions/${submissionId}`, { signal })
   const data = await response.json().catch(() => ({}))
 
   if (!response.ok) {
@@ -58,74 +60,10 @@ export async function getSubmission(submissionId) {
  * @returns {{ close: () => void }}
  */
 export function subscribeToSubmission(submissionId, onResult, onError) {
-  const eventSource = new EventSource(
-    `/api/submissions/${submissionId}/events`
-  )
-  let closed = false
-  let polling = false
-  let pollTimer = null
-
-  const close = () => {
-    closed = true
-    eventSource.close()
-
-    if (pollTimer) {
-      clearTimeout(pollTimer)
-      pollTimer = null
-    }
-  }
-
-  const finish = (result) => {
-    if (closed) return
-
-    close()
-    onResult(result)
-  }
-
-  const poll = async () => {
-    if (closed) return
-
-    try {
-      const currentResult = await getSubmission(submissionId)
-
-      if (closed) return
-
-      if (currentResult.result !== 'PENDING') {
-        finish(currentResult)
-        return
-      }
-    } catch (error) {
-      if (closed) return
-
-      onError?.(error)
-
-      if (error.status === 400 || error.status === 404) {
-        close()
-        return
-      }
-    }
-
-    if (!closed) {
-      pollTimer = setTimeout(poll, 2000)
-    }
-  }
-
-  eventSource.onmessage = (event) => {
-    try {
-      finish(JSON.parse(event.data))
-    } catch (error) {
-      onError?.(new Error(`채점 결과를 읽을 수 없습니다: ${error.message}`))
-    }
-  }
-
-  eventSource.onerror = () => {
-    eventSource.close()
-
-    if (polling || closed) return
-
-    polling = true
-    poll()
-  }
-
-  return { close }
+  return observeSubmission({
+    submissionId: Number(submissionId),
+    eventsUrl: `/api/submissions/${submissionId}/events`,
+    readCurrent: (signal) => getSubmission(submissionId, signal),
+    onResult, onError,
+  })
 }
