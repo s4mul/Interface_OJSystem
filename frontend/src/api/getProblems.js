@@ -1,7 +1,10 @@
 export function isProblemList(problems) {
   return Array.isArray(problems) && problems.every((problem) =>
     Number.isSafeInteger(problem?.problemId) && problem.problemId > 0 &&
-    typeof problem.title === 'string' && typeof problem.isSolved === 'boolean'
+    typeof problem.title === 'string' && typeof problem.isSolved === 'boolean' &&
+    // 추가 정보는 이전 서버 응답과 호환하되 잘못된 타입은 화면에 전달하지 않는다.
+    (problem.latestResult === undefined || problem.latestResult === null || typeof problem.latestResult === 'string') &&
+    (problem.submissionCount === undefined || (Number.isSafeInteger(problem.submissionCount) && problem.submissionCount >= 0))
   )
 }
 

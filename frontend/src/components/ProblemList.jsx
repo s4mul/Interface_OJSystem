@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { getProblemSet } from '../api/getProblemSet'
 import { getProblems } from '../api/getProblems'
-import { AsyncState, Button, StatusBadge } from '../design/ui'
+import { AsyncState, Button } from '../design/ui'
+import ProblemStatusBadge from './ProblemStatusBadge.jsx'
 
 function ProblemList({ group, userId, selectedSet, onSelect, onBack, onShowSets, onShowAll }) {
   const [result, setResult] = useState(null)
@@ -80,7 +81,7 @@ function ProblemList({ group, userId, selectedSet, onSelect, onBack, onShowSets,
                         {problem.title}
                       </button>
                     </td>
-                    <td><StatusBadge solved={problem.isSolved} /></td>
+                    <td><ProblemStatusBadge isSolved={problem.isSolved} latestResult={problem.latestResult} /></td>
                   </tr>
                 ))}
               </tbody>

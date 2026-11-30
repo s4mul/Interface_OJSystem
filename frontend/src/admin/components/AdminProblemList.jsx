@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import { getProblemSet } from '../../api/getProblemSet'
 import { getProblems } from '../../api/getProblems'
-import { AsyncState, Button, StatusBadge } from '../../design/ui'
+import { AsyncState, Button } from '../../design/ui'
+import ProblemStatusBadge from '../../components/ProblemStatusBadge.jsx'
 import { ProgressToggle, ProgressDetails, ProgressRefresh, initialExpandedProblem } from '../progress/ProgressDisclosure.jsx'
 import { getGroupProblemProgress } from '../api/progress.js'
 import { useAdminResource } from '../api/useAdminResource.js'
@@ -109,7 +110,7 @@ function ProblemList({ group, userId, selectedSet, onSelect, onBack, onShowSets,
                       <button className="problem-title" type="button" onClick={() => onSelect(problem)}>{problem.title}</button>
                       {showProgress && <ProgressToggle problem={problem} data={progressData(problem.problemId)} loading={progress.loading} expanded={openProgress === problem.problemId} onToggle={() => setOpenProgress((current) => current === problem.problemId ? null : problem.problemId)} />}
                     </div></td>
-                    <td><StatusBadge solved={problem.isSolved} /></td>
+                    <td><ProblemStatusBadge isSolved={problem.isSolved} latestResult={problem.latestResult} /></td>
                     {onEdit && <td className="management-cell"><Button variant="secondary" onClick={() => onEdit(problem)} aria-label={`${problem.title} 수정`}>수정</Button></td>}
                   </tr>
                   {showProgress && openProgress === problem.problemId && <tr><td colSpan={onEdit ? 4 : 3} className="admin-progress-expanded-cell"><ProgressDetails groupId={groupId} userId={userId} refreshVersion={progressVersion} problem={problem} onOpenMember={onOpenMemberSubmissions} /></td></tr>}

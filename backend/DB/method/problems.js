@@ -17,28 +17,31 @@ async function getProblemById(problemid) {
     return rows[0] ?? null;
 }
 async function getAvailProblemsInGroup(groupId, userId) {
+    // 제출 이력만 집계하고 정답·오답·미제출 표시는 프런트엔드에서 결정한다.
     const [rows] = await pool.execute(
         `SELECT
             p.problemid AS problemId,
             p.title,
             p.status,
-            EXISTS (
-                SELECT 1
-                FROM submissions AS s
-                WHERE s.userid = gm.userid
-                  AND s.problemid = p.problemid
-                  AND s.status = 'AC'
-            ) AS isSolved
+            COALESCE(history.isSolved, 0) AS isSolved,
+            latest.status AS latestResult,
+            COALESCE(history.submissionCount, 0) AS submissionCount
          FROM problems AS p
          JOIN group_members AS gm ON gm.groupid = p.groupid
+         LEFT JOIN (
+             SELECT problemid, COUNT(*) AS submissionCount,
+                    MAX(status = 'AC') AS isSolved, MAX(submitid) AS latestId
+             FROM submissions WHERE userid = ? GROUP BY problemid
+         ) AS history ON history.problemid = p.problemid
+         LEFT JOIN submissions AS latest ON latest.submitid = history.latestId
          WHERE gm.userid = ?
            AND p.groupid = ?
            AND p.status = 'READY'
            AND p.ispublic = TRUE
          ORDER BY p.problemid`,
-        [userId, groupId]
+        [userId, userId, groupId]
     );
-    return rows;
+    return rows.map((row) => ({ ...row, submissionCount: Number(row.submissionCount) }));
 }
 
 async function getAvailProblemsInSet(setId, groupId, userId) {
@@ -47,15 +50,17 @@ async function getAvailProblemsInSet(setId, groupId, userId) {
             p.problemid AS problemId,
             p.title,
             p.status,
-            EXISTS (
-                SELECT 1
-                FROM submissions AS s
-                WHERE s.userid = ?
-                  AND s.problemid = p.problemid
-                  AND s.status = 'AC'
-            ) AS isSolved
+            COALESCE(history.isSolved, 0) AS isSolved,
+            latest.status AS latestResult,
+            COALESCE(history.submissionCount, 0) AS submissionCount
          FROM problems AS p
          JOIN problemset_problems AS pp ON pp.problemid = p.problemid
+         LEFT JOIN (
+             SELECT problemid, COUNT(*) AS submissionCount,
+                    MAX(status = 'AC') AS isSolved, MAX(submitid) AS latestId
+             FROM submissions WHERE userid = ? GROUP BY problemid
+         ) AS history ON history.problemid = p.problemid
+         LEFT JOIN submissions AS latest ON latest.submitid = history.latestId
          WHERE pp.setid = ?
            AND p.groupid = ?
            AND p.status = 'READY'
@@ -63,7 +68,7 @@ async function getAvailProblemsInSet(setId, groupId, userId) {
          ORDER BY p.problemid`,
         [userId, setId, groupId]
     );
-    return rows;
+    return rows.map((row) => ({ ...row, submissionCount: Number(row.submissionCount) }));
 }
 
 async function updateProblem(problemid, groupid, adduser, ispublic, title) {
