@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { submitCode, subscribeToSubmission } from '../api/submissions'
 import { Button, StatusBadge } from '../design/ui'
 
@@ -17,6 +17,8 @@ const VERDICTS = {
   JE: ['채점 오류', '채점을 완료하지 못했습니다. 잠시 후 다시 제출해 주세요.'],
 }
 const liveSubmission = { submitCode, subscribeToSubmission }
+// 편집기와 언어 파서는 코드 작성 화면을 열 때 로드한다.
+const CodeEditor = lazy(() => import('./CodeEditor.jsx'))
 
 function SubmissionPanel({ problemId, userId, problem, transport = liveSubmission, onBackToList, onBackToDetail, onSubmissionChange, onShowSubmissions }) {
   const [language, setLanguage] = useState('C++')
@@ -25,7 +27,6 @@ function SubmissionPanel({ problemId, userId, problem, transport = liveSubmissio
   const [loading, setLoading] = useState(false)
   const resultStream = useRef(null)
   const active = useRef(true)
-  const gutter = useRef(null)
 
   useEffect(() => {
     active.current = true
@@ -124,30 +125,15 @@ function SubmissionPanel({ problemId, userId, problem, transport = liveSubmissio
               {LANGUAGES.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </div>
-          <label className="form-label" htmlFor="source">소스 코드 <span className="hint-text">— 코드 입력 또는 붙여넣기</span></label>
+          <div className="form-label" id="source-label">소스 코드 <span className="hint-text">— 코드 입력 또는 붙여넣기</span></div>
           <div className="editor">
             <div className="editor-bar">
               <span className="editor-dots" aria-hidden="true"><i /><i /><i /></span>
               <span>{FILE_NAMES[language]}</span>
             </div>
-            <div className="editor-body">
-              <pre className="line-numbers" aria-hidden="true" ref={gutter}>{Array.from({ length: Math.max(1, source.split('\n').length) }, (_, index) => index + 1).join('\n')}</pre>
-              <textarea
-                className="code-input"
-                id="source"
-                rows="15"
-                placeholder="코드를 입력하세요"
-                required
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                wrap="off"
-                disabled={loading}
-                value={source}
-                onChange={(event) => setSource(event.target.value)}
-                onScroll={(event) => { if (gutter.current) gutter.current.scrollTop = event.currentTarget.scrollTop }}
-              />
-            </div>
+            <Suspense fallback={<textarea id="source" className="code-input" aria-labelledby="source-label" aria-busy="true" placeholder="편집기를 불러오는 중…" value={source} readOnly />}>
+              <CodeEditor value={source} onChange={setSource} language={language} disabled={loading} />
+            </Suspense>
           </div>
           <div className="submit-footer">
             <p className="hint-text">코드를 제출하면 채점 진행 상태와 결과를 확인할 수 있습니다.</p>

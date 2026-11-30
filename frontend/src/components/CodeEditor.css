@@ -1,0 +1,20 @@
+.submission-code-editor { width: 100%; min-width: 0; }
+.submission-code-editor .cm-editor { height: 325px; background: #131d2e; font-size: 13px; }
+.submission-code-editor .cm-scroller { overflow: auto; font-family: var(--font-mono); line-height: 22px; }
+.submission-code-editor .cm-content { padding: 17px 0; caret-color: #8ab4ff; }
+.submission-code-editor .cm-line { padding: 0 18px; }
+/* 줄 번호의 세로 위치는 편집기가 본문 여백에 맞춰 계산한다. */
+.submission-code-editor .cm-gutters { min-width: 49px; background: #172236; border: 0; color: #8b9bb5; }
+.submission-code-editor .cm-gutterElement { padding: 0 11px 0 7px; }
+.submission-code-editor .cm-activeLineGutter { background: #21334d; }
+.submission-code-editor .cm-activeLine { background: #8ab4ff0b; }
+.submission-code-editor .cm-placeholder { color: #91a1b8; }
+.submission-code-editor .cm-focused { outline: 2px solid #8ab4ff; outline-offset: -2px; }
+.submission-code-editor[data-disabled] { opacity: .65; }
+@media (max-width: 640px) {
+  .submission-code-editor .cm-editor { height: 310px; font-size: 12px; }
+  .submission-code-editor .cm-content { padding: 15px 0; }
+  .submission-code-editor .cm-line { padding: 0 12px; }
+  .submission-code-editor .cm-gutters { min-width: 35px; }
+  .submission-code-editor .cm-gutterElement { padding: 0 7px; }
+}
