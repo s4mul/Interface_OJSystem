@@ -106,6 +106,20 @@ WHERE problemid > 0
   AND groupid = @group_b_id
   AND title IN ('A * B', '몫 구하기', '나머지 구하기', '제곱 구하기');
 
+-- 그룹 A의 추가 문제는 기존 8개 뒤에 등록한다. 번호까지 초기화한 DB에서는 9번이 된다.
+-- 입력받은 내용을 그대로 출력한다. 기존 data/problems/9의 본문과 채점 파일을 사용한다.
+INSERT INTO problems (groupid, adduser, title, status, ispublic)
+SELECT @group_a_id, @admin_id, '그대로 출력하기', 'READY', TRUE
+WHERE NOT EXISTS (
+    SELECT 1 FROM problems WHERE groupid = @group_a_id AND title = '그대로 출력하기'
+);
+
+UPDATE problems
+SET ispublic = TRUE, status = 'READY'
+WHERE problemid > 0
+  AND groupid = @group_a_id
+  AND title = '그대로 출력하기';
+
 -- 그룹별 문제집 2개를 생성한다. 시작/종료 시간은 지정하지 않는다.
 INSERT INTO problemset (groupid, setname)
 SELECT @group_a_id, 'A 기본 연습'
@@ -131,7 +145,7 @@ WHERE NOT EXISTS (
     SELECT 1 FROM problemset WHERE groupid = @group_b_id AND setname = 'B 추가 연습'
 );
 
--- 각 그룹의 기본 연습에는 3문제, 추가 연습에는 1문제를 연결한다.
+-- 각 그룹의 기본 연습에는 3문제, A 추가 연습에는 2문제, B 추가 연습에는 1문제를 연결한다.
 INSERT INTO problemset_problems (setid, problemid)
 SELECT ps.setid, p.problemid
 FROM problemset AS ps
@@ -147,7 +161,7 @@ FROM problemset AS ps
 JOIN problems AS p ON p.groupid = ps.groupid
 WHERE ps.groupid = @group_a_id
   AND ps.setname = 'A 추가 연습'
-  AND p.title IN ('작은 수 찾기')
+  AND p.title IN ('작은 수 찾기', '그대로 출력하기')
 ON DUPLICATE KEY UPDATE problemid = problemset_problems.problemid;
 
 INSERT INTO problemset_problems (setid, problemid)
