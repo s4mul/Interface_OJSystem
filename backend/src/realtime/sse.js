@@ -2,7 +2,7 @@
 function createSseHub({ heartbeatMs = 15000, maxBufferedBytes = 1024 * 1024 } = {}) {
     const channels = new Map();
 
-    function open(req, res, channel) {
+    function open(req, res, channel, { onClose } = {}) {
         res.set({
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache, no-transform',
@@ -24,6 +24,7 @@ function createSseHub({ heartbeatMs = 15000, maxBufferedBytes = 1024 * 1024 } = 
             res.removeListener('close', close);
             res.removeListener('error', close);
             if (!res.destroyed && !res.writableEnded) res.end();
+            onClose?.();
         }
 
         function write(frame) {

@@ -11,7 +11,7 @@ export function initialExpandedProblem() {
 }
 
 export function ProgressRefresh({ loading, error, onRefresh, liveStatus }) {
-  return <div className="admin-progress-refresh"><div><p className={`admin-progress-live ${liveStatus === 'live' ? 'is-live' : ''}`} role="status">{liveStatus === 'live' ? '실시간 연결 중 · 풀이 현황이 자동으로 갱신됩니다.' : liveStatus === 'reconnecting' ? '실시간 연결을 복구하고 있습니다.' : '실시간 연결 중…'}</p>{error && <p className="admin-progress-error" role="alert">{error}</p>}</div><Button variant="secondary" disabled={loading} onClick={onRefresh}>{loading ? '불러오는 중…' : '풀이 현황 새로고침'}</Button></div>
+  return <div className="admin-progress-refresh"><div><p className={`admin-progress-live ${liveStatus === 'live' ? 'is-live' : ''}`} role="status">{liveStatus === 'live' ? '실시간 연결 중 · 풀이 현황이 자동으로 갱신됩니다.' : liveStatus === 'reconnecting' ? '실시간 연결을 복구하고 있습니다.' : liveStatus === 'forbidden' ? '관리자 권한이 회수되어 실시간 연결이 종료되었습니다.' : liveStatus === 'closed' ? '실시간 연결이 종료되었습니다. 페이지를 다시 열어 주세요.' : '실시간 연결 중…'}</p>{error && <p className="admin-progress-error" role="alert">{error}</p>}</div><Button variant="secondary" disabled={loading} onClick={onRefresh}>{loading ? '불러오는 중…' : '풀이 현황 새로고침'}</Button></div>
 }
 
 export function ProgressToggle({ problem, data, loading, expanded, onToggle }) {

@@ -24,10 +24,18 @@ export function subscribeToProgress(groupId, userId, listener) {
     entry.stream = subscribeToEvents(`/api/admin/groups/${groupId}/progress/events?${new URLSearchParams({ userId })}`, {
       onOpen: () => update('live', true),
       onMessage: (event) => {
-        if (!event || event.groupId !== Number(groupId) || event.reason === 'connected' || timer) return
+        if (!event || event.groupId !== Number(groupId)) return
+        if (event.reason === 'access-revoked') {
+          clearTimeout(timer); timer = null; entry.stream.close(); update('forbidden'); return
+        }
+        if (event.reason === 'connected' || timer) return
         timer = setTimeout(() => { timer = null; update('live', true) }, 100)
       },
-      onError: () => { clearTimeout(timer); timer = null; update('reconnecting') },
+      onError: (_error, { terminal = false } = {}) => {
+        clearTimeout(timer); timer = null
+        if (terminal) entry.stream.close()
+        update(terminal ? 'closed' : 'reconnecting')
+      },
     })
     entry.cancel = () => { clearTimeout(timer); entry.stream.close() }
   }

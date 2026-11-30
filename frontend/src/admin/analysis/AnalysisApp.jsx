@@ -8,9 +8,10 @@ import ProblemDetail from '../../components/ProblemDetail.jsx'
 import SubmissionPanel from '../../components/SubmissionPanel.jsx'
 import SubmissionList from '../../components/SubmissionList.jsx'
 import UserLookupForm from '../../components/UserLookupForm.jsx'
-import { subscribeToSubmission } from '../../api/submissions.js'
+import { useSubmissionResults } from './useSubmissionResults.js'
+import { mergeSubmissionHistory, patchSubmissionResult } from '../../state/submissionHistory.js'
 import { useManagementAccess } from '../api/useManagementAccess.js'
-import { getMySubmissions, mergeSubmissionHistory } from '../api/management.js'
+import { getMySubmissions } from '../api/management.js'
 import { AsyncState, Button } from '../../design/ui.jsx'
 import { navigateAdmin, useAdminPath } from '../navigation.js'
 import { AdminLink } from '../routing.jsx'
@@ -79,13 +80,13 @@ export default function AnalysisApp({ submissionHistory, setSubmissionHistory })
     return () => controller.abort()
   }, [route.page, user?.userId, historyKey, setSubmissionHistory])
 
-  useEffect(() => {
-    if (route.page !== 'submissions' || !user) return
-    const streams = (submissionHistory[user.userId] ?? [])
-      .filter((item) => ['PENDING', 'JUDGING'].includes(item.result))
-      .map((item) => subscribeToSubmission(item.submissionId, (update) => recordSubmission({ ...item, ...update })))
-    return () => streams.forEach((stream) => stream.close())
-  }, [route.page, user, submissionHistory, recordSubmission])
+  const receiveResult = useCallback((actorId, update) => {
+    setSubmissionHistory((history) => patchSubmissionResult(history, actorId, update))
+  }, [setSubmissionHistory])
+  const activeIds = (submissionHistory[user?.userId] ?? [])
+    .filter((item) => ['PENDING', 'JUDGING'].includes(item.result))
+    .map((item) => item.submissionId)
+  useSubmissionResults(route.page === 'submissions', user?.userId, activeIds, receiveResult)
 
   function enter(matchedUser) {
     rememberAnalysisUser(matchedUser)

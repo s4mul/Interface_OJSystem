@@ -11,7 +11,7 @@ export function subscribeToEvents(url, { onMessage, onOpen, onError, eventName }
   }
   source.addEventListener(eventName || 'message', receive)
   source.onopen = () => { if (!closed) onOpen?.() }
-  source.onerror = (error) => { if (!closed) onError?.(error) }
+  source.onerror = (error) => { if (!closed) onError?.(error, { terminal: source.readyState === 2 }) }
   return { close() {
     if (closed) return
     closed = true

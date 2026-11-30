@@ -77,12 +77,3 @@ export async function getMySubmissions(userId, signal) {
   if (new Set(data.submissions.map((v) => v.submissionId)).size !== data.submissions.length) throw new Error('서버의 제출 번호가 중복되었습니다.')
   return data.submissions.map((v) => ({ ...v, userId }))
 }
-export function mergeSubmissionHistory(existing, received) {
-  const rows = new Map(existing.map((v) => [v.submissionId, v]))
-  for (const row of received) {
-    const old = rows.get(row.submissionId)
-    const pending = ['PENDING', 'JUDGING'].includes(row.result)
-    rows.set(row.submissionId, old && !['PENDING', 'JUDGING'].includes(old.result) && pending ? { ...row, result: old.result } : row)
-  }
-  return [...rows.values()].sort((a, b) => b.submissionId - a.submissionId)
-}
