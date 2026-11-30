@@ -7,6 +7,7 @@ type ExecuteResult struct {
 	Stdout              string
 	Stderr              string
 	ExitCode            int
+	Signal              int
 	TimeOut             bool
 	OOMKilled           bool
 	OutputLimitExceeded bool

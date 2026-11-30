@@ -12,7 +12,11 @@ import (
 type Evaluator struct {
 	filereader *filereader.FileReader
 	checker    *Checker
-	executor   *executor.Executor
+	executor   executionRunner
+}
+
+type executionRunner interface {
+	Execute(model.ExecuteRequest) (model.ExecuteResult, error)
 }
 
 func New(root string) *Evaluator {
@@ -92,11 +96,16 @@ func (e *Evaluator) Evaluate(
 			res.Verdict = "TLE"
 			return res, nil
 		}
+		// 시간 만료가 이미 확인된 경우는 정리 도중의 OOM보다 TLE를 우선한다.
+		if executeResult.OOMKilled {
+			res.Verdict = "MLE"
+			return res, nil
+		}
 
 		// 비정상 종료
 		if executeResult.ExitCode != 0 {
 			res.Verdict = "RE"
-			res.ExitCode = executeResult.ExitCode //RE + 137로 결과 반납했을 때 worker에서 센드박스 확인하는 식으로 MLE 확인
+			res.ExitCode = executeResult.ExitCode
 			return res, nil
 		}
 

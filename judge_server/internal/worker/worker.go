@@ -28,18 +28,21 @@ type Worker struct {
 	queue      *queue.Queue
 	sandbox    *sandbox.Sandbox
 	filereader *filereader.FileReader
+	// 감독 실행기 위치는 시작 설정에서 주입하며 Worker가 환경 변수를 조회하지 않는다.
+	supervisorPath string
 }
 
-func New(root string, reportURL string, callbackToken string, q *queue.Queue) *Worker {
+func New(root string, reportURL string, callbackToken string, q *queue.Queue, supervisorPath string) *Worker {
 	return &Worker{
-		root:       root,
-		executor:   executor.New(),
-		compiler:   compiler.New(),
-		evaluator:  evaluator.New(root),
-		reporter:   reporter.New(reportURL, callbackToken),
-		queue:      q,
-		sandbox:    sandbox.New(),
-		filereader: filereader.New(root),
+		root:           root,
+		executor:       executor.New(),
+		compiler:       compiler.New(),
+		evaluator:      evaluator.New(root),
+		reporter:       reporter.New(reportURL, callbackToken),
+		queue:          q,
+		sandbox:        sandbox.New(),
+		filereader:     filereader.New(root),
+		supervisorPath: supervisorPath,
 	}
 }
 
@@ -200,23 +203,8 @@ func (w *Worker) process(job model.Job) (string, error) {
 		)
 	}
 
-	if evalRes.Verdict == "RE" && evalRes.ExitCode == 137 { //MLE 여부를 확인
-
-		state, err := w.sandbox.Inspect(
-			sandboxRes.ContainerId,
-		)
-
-		if err != nil {
-			return "", fmt.Errorf(
-				"failed to inspect sandbox: %w",
-				err,
-			)
-		}
-
-		if state.OOMKilled {
-			return "MLE", nil
-		}
-	}
+	// 종료 원인의 해석과 판정은 실행기·평가기에서 끝낸다.
+	// Worker는 종료 코드로 MLE를 재추측하지 않고 제출 처리 순서만 관리한다.
 
 	// 7. 최종 채점 결과를 반환한다.
 	if evalRes.Verdict == "" {
@@ -239,9 +227,11 @@ func (w *Worker) buildSandboxRequest(
 	req := model.SandboxRequest{
 		MemoryLimitsMb: limits.MemoryLimitMb,
 		TimeLimitsMs:   time.Duration(limits.TimeLimitMs) * time.Millisecond,
-		ProcessLimits:  16,
+		// 감독기의 Go 런타임 스레드와 JVM을 포함한 컨테이너 전체 프로세스 한도다.
+		ProcessLimits:  64,
 		SubmissionID:   job.SubmissionID,
 		Language:       job.Language,
+		SupervisorPath: w.supervisorPath,
 
 		WorkDir: filepath.Join(
 			w.root,

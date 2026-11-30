@@ -41,12 +41,18 @@ func main() {
 	}
 
 	reportURL := backendURL + "/api/result"
+	// 감독 실행기 설정 오류는 제출을 받은 뒤 JE로 만들지 않고 시작 시 알린다.
+	supervisorPath, err := resolveSupervisorPath(os.Getenv("OJ_SUPERVISOR_PATH"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	q := queue.New(100)
 	w := worker.New(
 		root,
 		reportURL,
 		callbackToken,
 		q,
+		supervisorPath,
 	)
 	go func() {
 		if err := w.Run(); err != nil {

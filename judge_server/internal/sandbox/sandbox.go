@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,16 @@ import (
 )
 
 type Sandbox struct{}
+
+// 제출의 쓰기 가능 공간은 디스크 대신 메모리를 사용한다. 크기와 inode 수를
+// 함께 제한하므로 대용량 파일과 빈 파일 대량 생성 모두 호스트 저장소로 번지지 않는다.
+const (
+	workTmpfsOptions = "/work:rw,exec,nosuid,nodev,size=64m,nr_inodes=8192,mode=1777"
+	tempTmpfsOptions = "/tmp:rw,nosuid,nodev,size=16m,nr_inodes=4096,mode=1777"
+	// 종료 원인 기록은 제출 UID가 읽거나 수정할 수 없는 별도 공간에 둔다.
+	controlTmpfsOptions = "/run/oj:rw,noexec,nosuid,nodev,size=1m,nr_inodes=128,mode=0700"
+)
+
 type SandboxState struct {
 	Running   bool   `json:"Running"`
 	ExitCode  int    `json:"ExitCode"`
@@ -46,6 +57,15 @@ func (s *Sandbox) Create(request model.SandboxRequest) (model.SandboxResult, err
 	if request.MemoryLimitsMb <= 0 || request.ProcessLimits <= 0 {
 		return model.SandboxResult{}, fmt.Errorf("sandbox limits must be positive")
 	}
+	if request.WorkDir == "" {
+		return model.SandboxResult{}, fmt.Errorf("sandbox work directory is empty")
+	}
+
+	// 감독 프로그램은 사용자 소스와 분리해 읽기 전용으로 전달한다.
+	supervisorPath, err := resolveSupervisorPath(request.SupervisorPath)
+	if err != nil {
+		return model.SandboxResult{}, err
+	}
 
 	workDir, err := filepath.Abs(request.WorkDir)
 	if err != nil {
@@ -70,32 +90,78 @@ func (s *Sandbox) Create(request model.SandboxRequest) (model.SandboxResult, err
 		"create",
 		"-i",
 		"--network", "none",
+		"--read-only",
+		"--cap-drop", "ALL",
+		"--cap-add", "KILL",
+		"--cap-add", "SETUID",
+		"--cap-add", "SETGID",
+		"--security-opt", "no-new-privileges",
+		"--ulimit", "core=0:0",
+		"--log-driver", "none",
 		"--memory", memory,
 		"--memory-swap", memory,
 		"--pids-limit", strconv.Itoa(request.ProcessLimits),
-		"--mount", "type=bind,src=" + workDir + ",dst=/work",
+		// 호스트에는 서버가 저장한 소스만 남고 제출 프로그램은 이를 늘리거나 수정할 수 없다.
+		"--mount", "type=bind,src=" + workDir + ",dst=/source,readonly",
+		"--mount", "type=bind,src=" + supervisorPath + ",dst=/oj-supervisor,readonly",
+		"--tmpfs", workTmpfsOptions,
+		"--tmpfs", tempTmpfsOptions,
+		"--tmpfs", controlTmpfsOptions,
 		"--workdir", "/work",
 		image,
 		"sleep", "infinity",
 	}
 
-	cmd := exec.Command("docker", args...)
+	// Docker 데몬 응답 지연도 제한한다. 사용자 프로그램의 실행 시간 제한과는 별개다.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", args...)
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 
 	output, err := cmd.Output()
 	if err != nil {
+		if ctx.Err() != nil {
+			return model.SandboxResult{}, fmt.Errorf("create sandbox timeout: %w", ctx.Err())
+		}
 		return model.SandboxResult{}, fmt.Errorf(
 			"create sandbox: %w: %s",
 			err,
 			strings.TrimSpace(stderr.String()),
 		)
 	}
+	if strings.TrimSpace(string(output)) == "" {
+		return model.SandboxResult{}, fmt.Errorf("docker returned an empty container ID")
+	}
 
 	return model.SandboxResult{
 		ContainerId: strings.TrimSpace(string(output)),
 	}, nil
+}
+
+// 설치 위치 결정은 시작 프로그램의 책임이다. 컨테이너 생성 시에는 전달받은
+// 파일이 디렉터리이거나 실행 불가능한 상태로 바뀌지 않았는지만 확인한다.
+func resolveSupervisorPath(value string) (string, error) {
+	if value == "" {
+		return "", fmt.Errorf("supervisor path is empty")
+	}
+	absolute, err := filepath.Abs(value)
+	if err != nil {
+		return "", fmt.Errorf("resolve supervisor path: %w", err)
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return "", fmt.Errorf("stat supervisor: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("supervisor is not a regular file")
+	}
+	// Windows 파일 모드에는 Unix 실행 비트가 없으며, 실제 실행은 Linux Docker에서 한다.
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0111 == 0 {
+		return "", fmt.Errorf("supervisor is not executable")
+	}
+	return absolute, nil
 }
 
 // 실행 명령만 구성한다.
@@ -146,7 +212,7 @@ func (s *Sandbox) Kill(containerID string) error {
 }
 
 // 실행 중인 경우에도 강제 종료하고 컨테이너를 삭제한다.
-// 호스트의 제출 작업 폴더는 삭제하지 않는다.
+// 호스트의 소스 폴더도 삭제하며, tmpfs는 컨테이너와 함께 제거된다.
 func (s *Sandbox) Cleanup(
 	containerID string,
 	workDir string,

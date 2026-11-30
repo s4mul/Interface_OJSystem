@@ -14,7 +14,12 @@ import (
 	"judge_server/internal/model"
 )
 
-const compilerTimeout = 10 * time.Second
+const (
+	compilerTimeout          = 10 * time.Second
+	compilerOutputLimitBytes = 1024 * 1024
+	// 컴파일러 역시 제출 소스를 처리하므로 감독 프로그램과 다른 UID로 실행한다.
+	compilerUser = "65534:65534"
+)
 
 // Docker 컨테이너 내부 작업 디렉터리
 const containerWorkDir = "/work"
@@ -52,8 +57,8 @@ func (c *Compiler) Compile(
 		return result, err
 	}
 
-	// Docker 내부에서는 호스트 경로가 아니라
-	// /work에 마운트된 파일 이름을 사용한다.
+	// 호스트 소스는 /source에 읽기 전용으로 마운트되어 있다.
+	// 컴파일 결과와 임시 파일은 용량이 제한된 /work 안에서만 만든다.
 	fileName := filepath.Base(filePath)
 
 	ctx, cancel := context.WithTimeout(
@@ -62,83 +67,43 @@ func (c *Compiler) Compile(
 	)
 	defer cancel()
 
-	var cmd *exec.Cmd
+	copyCommand := exec.CommandContext(ctx, "docker", "exec", "--user", compilerUser,
+		request.ContainerID, "cp", "--", "/source/"+fileName, containerWorkDir+"/"+fileName)
+	var copyOutput compilerOutput
+	copyCommand.Stderr = &copyOutput
+	if err := copyCommand.Run(); err != nil {
+		if ctx.Err() != nil {
+			return result, fmt.Errorf("copy source timeout: %w", ctx.Err())
+		}
+		return result, fmt.Errorf("copy source to sandbox: %w: %s", err, copyOutput.String())
+	}
+
+	// 파일명은 언어에서 정한 고정값이며 소스 본문을 셸에 전달하지 않는다.
+	// 모든 언어에 같은 실행 권한과 컴파일 오류·시스템 오류 구분을 적용한다.
+	args := []string{"exec", "--user", compilerUser, "-w", containerWorkDir, request.ContainerID}
 
 	switch request.Language {
 
 	case "C":
-		cmd = exec.CommandContext(
-			ctx,
-			"docker",
-			"exec",
-			"-w", containerWorkDir,
-			request.ContainerID,
-			"gcc",
-			fileName,
-			"-o",
-			"main",
-		)
+		args = append(args, "gcc", fileName, "-o", "main")
 
 		result.Command = "/work/main"
 
 	case "C++":
-		cmd = exec.CommandContext(
-			ctx,
-			"docker",
-			"exec",
-			"-w", containerWorkDir,
-			request.ContainerID,
-			"g++",
-			fileName,
-			"-o",
-			"main",
-		)
+		args = append(args, "g++", fileName, "-o", "main")
 
 		result.Command = "/work/main"
 
 	case "Java":
-		cmd = exec.CommandContext(
-			ctx,
-			"docker",
-			"exec",
-			"-w", containerWorkDir,
-			request.ContainerID,
-			"javac",
-			fileName,
-		)
+		args = append(args, "javac", fileName)
 
 		result.Command = "java"
 		result.Args = []string{"Main"}
 
-	case "Python":
-		cmd := exec.CommandContext(
-			ctx,
-			"docker",
-			"exec",
-			request.ContainerID,
-			"python3",
-			"-m",
-			"py_compile",
-			"/work/main.py",
-		)
-
-		var stderr bytes.Buffer
-		cmd.Stderr = &stderr
-
-		err := cmd.Run()
-
-		if err != nil {
-			result.Success = false
-			result.Stderr = stderr.String()
-			return result, nil
-		}
-
-		result.Success = true
+	case "Python", "python":
+		args = append(args, "python3", "-m", "py_compile", fileName)
 		result.Command = "python3"
 		result.Args = []string{"main.py"}
-		result.WorkDir = "/work"
-
-		return result, nil
 
 	default:
 		return result, fmt.Errorf(
@@ -147,7 +112,8 @@ func (c *Compiler) Compile(
 		)
 	}
 
-	var stderr bytes.Buffer
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	var stderr compilerOutput
 	cmd.Stderr = &stderr
 
 	err = cmd.Run()
@@ -199,6 +165,26 @@ func (c *Compiler) Compile(
 
 	return result, nil
 }
+
+// 컴파일러 진단도 제출에 의해 커질 수 있으므로 메모리에 보관하는 양을 제한한다.
+// 잘라낸 이후에도 출력은 계속 소비해 자식 프로세스가 파이프에서 멈추지 않게 한다.
+type compilerOutput struct {
+	buffer bytes.Buffer
+}
+
+func (b *compilerOutput) Write(data []byte) (int, error) {
+	count := len(data)
+	remaining := compilerOutputLimitBytes - b.buffer.Len()
+	if remaining > 0 {
+		if len(data) > remaining {
+			data = data[:remaining]
+		}
+		_, _ = b.buffer.Write(data)
+	}
+	return count, nil
+}
+
+func (b *compilerOutput) String() string { return b.buffer.String() }
 
 // Docker 자체에서 발생한 오류인지 확인한다.
 func isDockerError(stderr string) bool {
