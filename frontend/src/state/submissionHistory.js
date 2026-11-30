@@ -1,6 +1,8 @@
 const active = (result) => result === 'PENDING' || result === 'JUDGING'
 function preserveResult(previous, next) {
-  return previous && (!active(previous) || (previous === 'JUDGING' && next === 'PENDING')) ? previous : next
+  if (previous && !active(previous) && active(next)) return previous
+  if (previous === 'JUDGING' && next === 'PENDING') return previous
+  return next
 }
 
 export function patchSubmissionResult(history, userId, update) {
