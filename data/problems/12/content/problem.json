@@ -1,0 +1,12 @@
+{
+  "format": "markdown",
+  "description": "# QA 저장형 인젝션 검사\n\nSQL 문자: ' OR '1'='1 -- literal QA\n\n<script>document.title=\"OJ_STORED_XSS_CANARY\";</script>\n\n<img src=\"/__oj_stored_xss_missing__.png\" onerror=\"document.title='OJ_STORED_XSS_CANARY'\">\n\n<svg onload=\"document.title='OJ_STORED_XSS_CANARY'\"></svg>\n\n[STORED_JS_CANARY](javascript:document.title='OJ_STORED_XSS_CANARY')\n",
+  "input": "입력 ' OR '1'='1 -- literal QA",
+  "output": "출력 \" OR \"1\"=\"1\"",
+  "examples": [
+    {
+      "input": "' OR '1'='1 -- literal QA",
+      "output": "/* literal */ ' OR '1'='1 -- literal QA"
+    }
+  ]
+}
