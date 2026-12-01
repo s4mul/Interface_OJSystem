@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { submitCode, subscribeToSubmission } from '../api/submissions'
 import { Button, StatusBadge } from '../design/ui'
+import { SOURCE_TEMPLATES } from './submissionTemplates.js'
 
 const LANGUAGES = ['C', 'C++', 'Java', 'Python']
 const FILE_NAMES = { C: 'main.c', 'C++': 'main.cpp', Java: 'Main.java', Python: 'main.py' }
@@ -21,12 +22,17 @@ const liveSubmission = { submitCode, subscribeToSubmission }
 const CodeEditor = lazy(() => import('./CodeEditor.jsx'))
 
 function SubmissionPanel({ problemId, userId, problem, transport = liveSubmission, onBackToList, onBackToDetail, onSubmissionChange, onShowSubmissions }) {
-  const [language, setLanguage] = useState('C++')
-  const [source, setSource] = useState('')
+  const [language, setLanguage] = useState('C')
+  const [source, setSource] = useState(SOURCE_TEMPLATES.C)
   const [result, setResult] = useState(null)
   const [loading, setLoading] = useState(false)
   const resultStream = useRef(null)
   const active = useRef(true)
+
+  function changeLanguage(nextLanguage) {
+    setLanguage(nextLanguage)
+    setSource(SOURCE_TEMPLATES[nextLanguage])
+  }
 
   useEffect(() => {
     active.current = true
@@ -121,7 +127,7 @@ function SubmissionPanel({ problemId, userId, problem, transport = liveSubmissio
         <form className="submit-form" onSubmit={handleSubmit} hidden={Boolean(result)} aria-busy={loading}>
           <div className="language-field">
             <label className="form-label" htmlFor="language">언어 선택</label>
-            <select id="language" value={language} disabled={loading} onChange={(event) => setLanguage(event.target.value)}>
+            <select id="language" value={language} disabled={loading} onChange={(event) => changeLanguage(event.target.value)}>
               {LANGUAGES.map((item) => <option key={item} value={item}>{item}</option>)}
             </select>
           </div>
@@ -132,7 +138,7 @@ function SubmissionPanel({ problemId, userId, problem, transport = liveSubmissio
               <span>{FILE_NAMES[language]}</span>
             </div>
             <Suspense fallback={<textarea id="source" className="code-input" aria-labelledby="source-label" aria-busy="true" placeholder="편집기를 불러오는 중…" value={source} readOnly />}>
-              <CodeEditor value={source} onChange={setSource} language={language} disabled={loading} />
+              <CodeEditor key={language} value={source} onChange={setSource} language={language} disabled={loading} />
             </Suspense>
           </div>
           <div className="submit-footer">
